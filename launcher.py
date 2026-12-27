@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 from xml.parsers.expat import ExpatError
@@ -74,8 +75,25 @@ def usb_phone():
     return serial
 
 
+def check_storage(game, containers=None):
+    root = containers or Path.home() / 'Library/Containers'
+    documents = root / game / 'Data/Documents'
+    try:
+        entry = documents.lstat()
+    except FileNotFoundError:
+        return  # A game may create Documents on its first launch.
+    except OSError as error:
+        raise SystemExit(f'Cannot inspect {game} Documents. Check access and retry.') from error
+    if stat.S_ISLNK(entry.st_mode):
+        if not documents.is_dir():
+            raise SystemExit(f'{game} Documents link is unavailable. Reconnect the drive and retry.')
+        if not os.access(documents, os.R_OK | os.W_OK | os.X_OK):
+            raise SystemExit(f'{game} Documents is not writable. Check drive permissions and retry.')
+        print(f'{game}: linked Documents available.')
+
+
 def preflight():
-    parser = argparse.ArgumentParser(description='PlayCover Touch Bridge v0.2 · Android USB')
+    parser = argparse.ArgumentParser(description='PlayCover Touch Bridge v0.2.1 · Android USB')
     parser.add_argument('--game', metavar='BUNDLE_ID', default=os.getenv('PLAYTOUCH_APP'))
     parser.add_argument('--list-games', action='store_true', help='Show installed game IDs and exit')
     parser.add_argument('--check', action='store_true', help='Check dependencies and USB without launching a game')
@@ -94,9 +112,12 @@ def preflight():
     if not found:
         raise SystemExit('Install a game in PlayCover and enable PlayTools first.')
     if args.check and not args.game:
+        for key in found:
+            check_storage(key)
         print(f'USB and Chrome ready. Found {len(found)} game(s). Run Start.command to play.')
         raise SystemExit(0)
     game = pick_game(found, args.game)
+    check_storage(game.parent.stem)
     print(f'USB and Chrome ready. Selected {game.parent.stem}.')
     if game.parent.stem != HSR:
         print('Experimental game support. Only global Honkai: Star Rail has been verified.')

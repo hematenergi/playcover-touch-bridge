@@ -42,6 +42,28 @@ class LauncherTests(unittest.TestCase):
         app.touch(mode=0o755)
         return app
 
+    def test_storage_first_launch_and_internal(self):
+        launcher.check_storage(launcher.HSR, self.root)
+        documents = self.root / launcher.HSR / 'Data/Documents'
+        self.assertFalse(documents.exists())
+        documents.mkdir(parents=True)
+        launcher.check_storage(launcher.HSR, self.root)
+
+    def test_storage_disconnect_reconnect_and_read_only(self):
+        documents = self.root / launcher.HSR / 'Data/Documents'
+        documents.parent.mkdir(parents=True)
+        target = self.root / 'External Drive'
+        documents.symlink_to(target)
+        with self.assertRaisesRegex(SystemExit, 'Reconnect'):
+            launcher.check_storage(launcher.HSR, self.root)
+        self.assertFalse(target.exists())
+        self.assertTrue(documents.is_symlink())
+        target.mkdir()
+        launcher.check_storage(launcher.HSR, self.root)
+        with patch('launcher.os.access', return_value=False):
+            with self.assertRaisesRegex(SystemExit, 'permissions'):
+                launcher.check_storage(launcher.HSR, self.root)
+
     def test_discovery_filters_broken_bundles(self):
         self.make_game('bad', 'binary').chmod(0o644)
         self.make_game('invalid', 'file').with_name('Info.plist').write_bytes(b'invalid')

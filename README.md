@@ -34,6 +34,10 @@ You also need **Python 3.8+, Android SDK Platform-Tools (ADB) and Xcode Command 
 
 Other Android devices and PlayCover versions have not been verified.
 
+## Linked game data
+
+From v0.2.1, Setup checks linked Documents folders for every detected game. Start checks only the selected game. If a drive is disconnected, reconnect it at its original location and retry. No data is moved. To check one game, run `./Start.command --check --game BUNDLE_ID`.
+
 ## Quick start
 
 1. Install your game in PlayCover with PlayTools enabled. Quit the game before the first launch.
