@@ -1,6 +1,6 @@
 ---
 name: playcover-touch-bridge
-description: Adapt and run PlayCover Touch Bridge for a different PlayCover game. Covers retargeting the game path in host.py, launching so PlayTools and the bridge library are in the game process, and verifying with the built-in self check. Use when setting this bridge up for any PlayCover title, or when the bridge fails to attach to a game.
+description: Adapt and run PlayCover Touch Bridge for a different PlayCover game. Covers choosing a local game by bundle ID, launching so PlayTools and the bridge library are in the game process, and verifying with the built-in self check. Use when setting this bridge up for any PlayCover title, or when the bridge fails to attach to a game.
 ---
 
 # PlayCover Touch Bridge — adaptation skill
@@ -11,51 +11,27 @@ each finger is fed back as an independent touch through PlayTools' own touch
 engine. It does not patch the game or PlayTools.
 
 Verified end-to-end with Honkai: Star Rail
-(`com.HoYoverse.hkrpgoversea.app`) on PlayCover 3.1.0. Any other game is an
-adaptation: the native parts (TouchBridge.m, Capture.swift) are
-game-agnostic, and only two values in `host.py` name the game.
+(`com.HoYoverse.hkrpgoversea.app`) on PlayCover 3.1.0. Other titles are experimental.
 
 ## Prerequisites
 
-- Apple Silicon Mac with PlayCover installed and the target game already
-  installed in PlayCover, with PlayTools enabled for that game.
-- Xcode command-line tools, Python 3, ADB on the Mac.
-- Android phone with Chrome and USB debugging allowed, connected by USB.
+Use an Apple Silicon Mac with PlayCover, a game with PlayTools enabled, and
+an unlocked Android phone with Chrome and USB debugging authorized. Run
+`./Setup.command` to check the developer tools, Python, ADB and the phone.
 
 ## Find your game
 
-```sh
-ls ~/Library/Containers/io.playcover.PlayCover/Applications/
-```
-
-Each entry is a `<bundle-id>.app` folder. The executable is the file of the
-same base name inside it, for example:
-
-```
-com.example.game.app/examplegame
-```
-
-## Adapt host.py
-
-Exactly two game-specific values, both near the top level of `host.py`:
-
-1. `APP` (around line 23): the full path to your game's executable inside
-   its `.app` folder.
-2. The already-running check in `main()` (around line 280): `pgrep -x
-   <name>` must use your game's executable name instead of `hkrpg`.
-
-Leave these alone unless you have a reason: `PORT` (19470, phone-facing,
-loopback only), `NATIVE_PORT` (19471, internal), and `RUNTIME` (where the
-built dylib is staged inside the PlayCover container). The capture helper
-follows the launched process and skips the small splash window, so no
-window title or size is hardcoded per game.
+Run `./Start.command --list-games` and use a printed ID with
+`./Start.command --game BUNDLE_ID`. Alternatively set `PLAYTOUCH_APP`.
+The launcher reads CFBundleExecutable from Info.plist. Do not hardcode
+a path or edit the process check. Quit the previous game before switching.
 
 ## Run
 
 1. Quit the game if it is open in PlayCover. The bridge must launch the
    game itself so the DYLD library and PlayTools are in the process;
    touches cannot be attached to a game that was opened normally.
-2. Double-click `Start.command` and keep its Terminal window open.
+2. Double-click `Start.command`, select a game if prompted and leave Terminal open.
    It builds the native parts if needed, launches the game, serves
    127.0.0.1:19470, sets up ADB reverse, and opens Chrome on the phone
    with the session token in the URL.

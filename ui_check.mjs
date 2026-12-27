@@ -1,4 +1,4 @@
-// Run with an unlocked Android showing the bridge and `adb forward tcp:19472 localabstract:chrome_devtools_remote`.
+// Run with an unlocked Android showing the bridge and `adb -d forward tcp:19472 localabstract:chrome_devtools_remote`.
 import assert from 'node:assert/strict';
 
 const tabs = await (await fetch('http://127.0.0.1:19472/json')).json();
@@ -35,6 +35,7 @@ for (const tab of tabs.filter(tab => tab.url?.startsWith('http://127.0.0.1:19470
 assert(browser, 'Open the bridge in Android Chrome first');
 const { evaluate, call } = browser;
 const original = await evaluate('JSON.stringify(barPrefs)');
+const originalStats = await evaluate("localStorage.getItem('playtouch-stats-v1')");
 async function checkBounds() {
   const bounds = JSON.parse(await evaluate('JSON.stringify({r:toolbar.getBoundingClientRect().toJSON(),w:innerWidth,h:innerHeight})'));
   assert(bounds.r.left >= 7 && bounds.r.top >= 7, 'Toolbar escaped the top/left edge');
@@ -70,9 +71,43 @@ try {
   assert.equal(await evaluate('JSON.stringify(barPrefs)'), saved, 'Toolbar preferences did not survive reload');
   await checkBounds();
   assert.equal(await evaluate('window.playTouchDiagnostics().renderer'), 'image', 'Video renderer changed');
+  await evaluate('document.querySelector("#settingsButton").click()');
+  await pause(350);
+  await evaluate('statsToggle.checked=true;statsToggle.dispatchEvent(new Event("change"));dialog.close()');
+  // Capture may restart after reload. Wait for a populated one-second sample.
+  let measured;
+  for (let attempt = 0; attempt < 25; attempt++) {
+    await pause(200);
+    measured = await evaluate('({rx:stats.rxFPS,mbps:stats.mbps,fps:displayFPS})');
+    if (measured.rx > 0 && measured.mbps > 0 && measured.fps > 0 && await evaluate('document.querySelector("#statsDetail").textContent.includes("Status RTT  ") && stats.status.length > 0')) break;
+  }
+  const details = await evaluate('document.querySelector("#statsDetail").textContent');
+  assert.match(details, /JPEG  [1-9]\d*×[1-9]\d* px/);
+  assert.match(details, /Status RTT  [0-9.]+ ms/);
+  assert(measured.rx>0 && measured.mbps>0 && measured.fps>0, 'No active JPEG stream');
+  const start = await evaluate('({left:panel.offsetLeft,top:panel.offsetTop,b:sentBatches})');
+  const contact = {x:start.left+26,y:start.top+18,id:92};
+  await call('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[contact]});
+  await call('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{...contact,x:30,y:80}]});
+  await call('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+  await pause(150);
+  assert(await evaluate('anchor.x<0.25 && panel.offsetLeft>=7'), 'Stats drag failed');
+  assert.equal(await evaluate('sentBatches'),start.b,'Stats drag leaked into game');
+  await pause(5200);
+  assert.equal(await evaluate("panel.getAttribute('aria-expanded')"),'false');
+  const tap = await evaluate('({x:panel.offsetLeft+20,y:panel.offsetTop+18,id:93})');
+  await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[tap]});
+  await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await pause(120);
+  assert.equal(await evaluate("panel.getAttribute('aria-expanded')"),'true');
+  assert.equal(await evaluate('sentBatches'),start.b,'Stats tap leaked into game');
+  console.log('PASS: JPEG stream, status RTT, isolated stats drag, collapse and tap', measured);
   console.log('PASS: real touch drag, game-input isolation, both directions, viewport bounds, fade toggle/opacity, and persistence.');
 } finally {
   await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }).catch(() => {});
   await evaluate(`barPrefs=${original};updateToolbar();saveToolbar()`).catch(() => {});
+  await evaluate(`const savedPanel=${JSON.stringify(originalStats)};
+    if(savedPanel===null)localStorage.removeItem(statsKey);else localStorage.setItem(statsKey,savedPanel);
+    const restored=JSON.parse(savedPanel);anchor=restored||{x:1,y:0};statsToggle.checked=!!restored?.enabled;showStats()`).catch(()=>{});
   browser.socket.close();
 }

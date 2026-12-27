@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""USB-only HSR video and independent native touch contacts. No dependencies."""
+"""USB-only PlayCover video and independent native touch contacts. No dependencies."""
 import hmac
 import http.server
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -17,10 +18,11 @@ import time
 from collections import deque
 from urllib.parse import parse_qs, urlsplit
 
+from launcher import HSR, preflight
+
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / 'build'
 RUNTIME = Path.home() / 'Library/Containers/io.playcover.PlayCover/TouchBridge'
-APP = Path.home() / 'Library/Containers/io.playcover.PlayCover/Applications/com.HoYoverse.hkrpgoversea.app/hkrpg'
 PORT = 19470
 NATIVE_PORT = 19471
 TOKEN = ''
@@ -29,6 +31,7 @@ frames = threading.Condition()
 latest_frame = b''
 frame_number = 0
 capture_error = ''
+stopping = threading.Event()
 children = []
 DEFAULT_SETTINGS = {'fps': 60, 'width': 960, 'quality': 45, 'showTouches': True}
 stream_settings = DEFAULT_SETTINGS.copy()
@@ -110,8 +113,10 @@ def build():
     capture = BUILD / 'capture'
     if not capture.exists() or capture.stat().st_mtime < (ROOT / 'Capture.swift').stat().st_mtime:
         subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-O', '-target', 'arm64-apple-macos14.0', str(ROOT / 'Capture.swift'), '-o', str(capture)], check=True)
-    RUNTIME.mkdir(exist_ok=True)
-    shutil.copy2(dylib, RUNTIME / dylib.name)
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    target = RUNTIME / dylib.name
+    if not target.exists() or target.read_bytes() != dylib.read_bytes():
+        shutil.copy2(dylib, target)
 
 
 def read_exact(stream, count):
@@ -127,7 +132,7 @@ def read_exact(stream, count):
 def capture_video(status):
     global latest_frame, frame_number, capture_error, capture_process, applied_settings
     log = open(BUILD / 'capture.log', 'ab')
-    process = subprocess.Popen([str(BUILD / 'capture'), str(status['pid']), str(status['width']), str(status['height']), json.dumps(stream_settings)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
+    process = subprocess.Popen([str(BUILD / 'capture'), str(status['pid']), str(status['width']), str(status['height']), json.dumps(stream_settings)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, start_new_session=True)
     capture_process = process
     children.append(process)
     show_contacts(status)
@@ -150,6 +155,8 @@ def capture_video(status):
                 frame_times.append(time.monotonic())
                 frames.notify_all()
     except (EOFError, ValueError) as error:
+        if stopping.is_set():
+            return
         capture_error = str(error)
         print('The picture stopped. Check the Screen Recording permission and build/capture.log.', flush=True)
     finally:
@@ -159,6 +166,13 @@ def capture_video(status):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, BrokenPipeError):
+            # Chrome can drop a keep-alive socket on reload.
+            self.close_connection = True
 
     def log_message(self, *_):
         pass  # Tokens and game frames must not end up in access logs.
@@ -264,28 +278,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def main():
     global TOKEN, stream_settings
+    app, serial = preflight()
+    game = app.parent.stem
     build()
     try:
         stream_settings = validate_settings(json.loads((BUILD / 'stream-settings.json').read_text()))
     except (OSError, ValueError):
         stream_settings = DEFAULT_SETTINGS.copy()
     session = BUILD / 'session.json'
+    saved = {}
     if session.exists():
-        TOKEN = json.loads(session.read_text())['token']
+        saved = json.loads(session.read_text())
+        TOKEN = saved['token']
     else:
         TOKEN = secrets.token_hex(32)
     try:
         status = native({'op': 'status'})
+        if saved.get('game', HSR) != game:
+            raise SystemExit('Quit the previous game before switching to another one.')
     except OSError:
-        running = subprocess.run(['pgrep', '-x', 'hkrpg'], capture_output=True, text=True)
+        running = subprocess.run(['pgrep', '-x', '--', re.escape(app.name)], capture_output=True, text=True)
         if running.returncode == 0:
-            raise SystemExit('Quit HSR first, then run Start.command again. The game has to be started with the temporary touch module.')
+            raise SystemExit('Quit the selected game first, then run Start.command again. The game has to be started with the temporary touch module.')
         TOKEN = secrets.token_hex(32)
-        session.write_text(json.dumps({'token': TOKEN}))
+        session.write_text(json.dumps({'token': TOKEN, 'game': game}))
         session.chmod(0o600)
         env = {**os.environ, 'DYLD_INSERT_LIBRARIES': str(RUNTIME / 'TouchBridge.dylib'), 'PLAYTOUCH_TOKEN': TOKEN}
         game_log = open(BUILD / 'game.log', 'ab')
-        subprocess.Popen([str(APP)], env=env, stdout=game_log, stderr=game_log, start_new_session=True)
+        subprocess.Popen([str(app)], env=env, stdout=game_log, stderr=game_log, start_new_session=True)
         for _ in range(120):
             try:
                 status = native({'op': 'status'})
@@ -295,7 +315,7 @@ def main():
                 pass
             time.sleep(.5)
         else:
-            raise SystemExit('The HSR window is not ready yet; see build/game.log.')
+            raise SystemExit('The game window is not ready yet; see build/game.log.')
     if 'error' in status:
         raise SystemExit(status['error'])
     class Server(http.server.ThreadingHTTPServer):
@@ -306,32 +326,49 @@ def main():
             return connection, address
     server = Server(('127.0.0.1', PORT), Handler)
     server.daemon_threads = True
-    devices = subprocess.check_output(['adb', 'devices'], text=True).splitlines()[1:]
-    ready = [line.split()[0] for line in devices if line.endswith('\tdevice')]
-    if len(ready) != 1:
-        raise SystemExit('Connect exactly one Android phone over USB and allow USB debugging.')
-    serial = ready[0]
-    subprocess.run(['adb', '-s', serial, 'reverse', f'tcp:{PORT}', f'tcp:{PORT}'], check=True, stdout=subprocess.DEVNULL)
-    threading.Thread(target=capture_video, args=(status,), daemon=True).start()
-    subprocess.run(['adb', '-s', serial, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', f'http://127.0.0.1:{PORT}/#{TOKEN}', '-p', 'com.android.chrome'], check=True, stdout=subprocess.DEVNULL)
-    print('HSR Touch is active over USB. On Android: tap Fullscreen, rotate to landscape, then touch the game picture. Ctrl+C to stop.', flush=True)
+    serve_usb(server, serial, status)
+
+
+def serve_usb(server, serial, status):
+    adb = ['adb', '-s', serial]
+    port = f'tcp:{PORT}'
+    mapped = False
+
     def stop(*_):
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, stop)
+
+    previous = signal.signal(signal.SIGTERM, stop)
     try:
+        subprocess.run(adb + ['reverse', '--no-rebind', port, port], check=True, stdout=subprocess.DEVNULL)
+        mapped = True
+        threading.Thread(target=capture_video, args=(status,), daemon=True).start()
+        intent = adb + ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW',
+                        '-d', f'http://127.0.0.1:{PORT}/#{TOKEN}', '-p', 'com.android.chrome']
+        opened = subprocess.run(intent, capture_output=True, text=True)
+        if opened.returncode or 'Error:' in opened.stderr or 'Error:' in opened.stdout:
+            raise SystemExit('Cannot open Android Chrome. Enable it and check USB debugging.')
+        print('PlayCover Touch is active over USB. Tap Fullscreen, rotate to landscape and touch the picture. Ctrl+C to stop.', flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         print('Releasing all touches and stopping the bridge.', flush=True)
     finally:
         try:
             native({'op': 'reset'})
-        except OSError:
+        except (OSError, ValueError):
             pass
+        stopping.set()
+        signal.signal(signal.SIGTERM, previous)
         server.server_close()
         for process in children:
             process.terminate()
-        subprocess.run(['adb', '-s', serial, 'reverse', '--remove', f'tcp:{PORT}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if mapped:
+            subprocess.run(adb + ['reverse', '--remove', port], capture_output=True)
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f'{error.cmd[0]} failed. Check the output above and run Setup.command.') from None
+    except OSError as error:
+        raise SystemExit(f'Cannot start bridge: {error}') from None

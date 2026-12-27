@@ -139,7 +139,7 @@ final class Frames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Senda
                 try await Task.sleep(for: .milliseconds(500))
             }
             guard let window = selected else {
-                fputs("HSR capture window not found\n", stderr); exit(1)
+                fputs("Game capture window not found\n", stderr); exit(1)
             }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()

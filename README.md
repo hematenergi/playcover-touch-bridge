@@ -19,7 +19,7 @@
 
 Each finger reaches [PlayTools](https://github.com/PlayCover/PlayTools) as a separate touch inside the iOS game. Hold a virtual stick with one finger and move the camera with another. Android Chrome displays the game and sends touch input; there is no Android app to install.
 
-An independent community project for [PlayCover](https://github.com/PlayCover/PlayCover), developed and tested with **Honkai: Star Rail**. The current launcher targets HSR; other games need adaptation.
+An independent community project for [PlayCover](https://github.com/PlayCover/PlayCover), developed and tested with **Honkai: Star Rail**. Version 0.2 lets you choose an installed game at launch. Other games are experimental.
 
 ## Compatibility
 
@@ -30,23 +30,33 @@ An independent community project for [PlayCover](https://github.com/PlayCover/Pl
 | Game | Honkai: Star Rail (global iOS) |
 | Phone | Samsung Galaxy A54, Android Chrome |
 
-You also need **Python 3, ADB and Xcode command-line tools** on the Mac, a USB connection, USB debugging authorized on the phone, and macOS Screen Recording permission for the capture helper or launching terminal. The game must already be installed in PlayCover.
+You also need **Python 3.8+, Android SDK Platform-Tools (ADB) and Xcode Command Line Tools** on the Mac, a USB connection, USB debugging authorized on the phone, and macOS Screen Recording permission for the capture helper or launching terminal. The game must already be installed in PlayCover.
 
-Other Android devices and PlayCover versions have not been verified. To adapt the launcher for another game, see [SKILL.md](SKILL.md).
+Other Android devices and PlayCover versions have not been verified.
 
 ## Quick start
 
-1. Get the project:
+1. Install your game in PlayCover with PlayTools enabled. Quit the game before the first launch.
+2. [Download the ZIP](https://github.com/hematenergi/playcover-touch-bridge/archive/refs/heads/main.zip) and unzip it, or run `git clone https://github.com/hematenergi/playcover-touch-bridge.git`.
+3. Connect one unlocked Android phone by USB. Enable USB debugging, approve the Mac, and make sure Chrome is enabled.
+4. Double-click **Setup.command** once. It checks the tools and phone without opening a game. If Homebrew is available, it asks before installing missing Python or ADB. Otherwise it prints manual download links. For missing Apple tools, run `xcode-select --install` and retry after installation.
+5. Double-click **Start.command**. Pick a game by number if prompted. Keep Terminal open. When Chrome opens on the phone, tap **Fullscreen** and rotate to landscape.
 
-   ```sh
-   git clone https://github.com/hematenergi/playcover-touch-bridge.git
-   cd playcover-touch-bridge
-   ```
+If Finder cannot launch the scripts, open Terminal in the extracted folder and run `sh Setup.command`, then `sh Start.command`. The first launch builds the helpers. Allow Screen Recording on the Mac if prompted.
 
-2. Connect the phone by USB and authorize USB debugging.
-3. Quit HSR if it is already open. The bridge must launch the game with its temporary touch module.
-4. Double-click **Start.command** in the project folder, or run `./Start.command` in Terminal. Keep the Terminal window open.
-5. Chrome opens on the phone automatically. Tap **Fullscreen**, turn the phone to landscape, and touch the game picture.
+### Choose a game
+
+One runnable game launches directly. With several, press Enter for global HSR if installed, or type the number of your choice. To switch, stop the host and quit the previous game first. For scripts, use an explicit ID.
+
+```sh
+./Start.command --list-games
+./Start.command --check
+./Start.command --game com.HoYoverse.hkrpgoversea
+```
+
+`PLAYTOUCH_APP` also accepts the listed ID. The launcher reads each local bundle’s executable from its Info.plist. There is no need to edit Python. See [troubleshooting](SKILL.md#troubleshooting) if a game fails to attach.
+
+**Reconnect** — If the USB cable disconnects, stop the host with Ctrl+C, reconnect and run Start.command again with the same game. You can leave the game open if the bridge originally launched it.
 
 **Stop:** press **Ctrl+C** in the bridge Terminal. To play normally again, quit the game and reopen it through PlayCover. **Release touches** on the phone releases all held contacts.
 
@@ -70,6 +80,12 @@ Drag the **⠿** handle to move the toolbar. **↔ / ↕** switches its orientat
 
 Under **Stream → Toolbar**, choose the layout, normal opacity, faded opacity, and two-second auto-fade. Touch the toolbar to wake it; reset its position to return it to the left edge. These preferences save immediately in the phone’s local storage, separately from video settings.
 
+### Performance overlay
+
+Enable **Stream → Show performance overlay** on the phone. Drag the panel to move it. Tap to expand or collapse. It shrinks to a single line after five seconds. The preference and position stay on this phone.
+
+The compact line shows decoded FPS and JPEG payload Mbps over the last sample interval. Details include received FPS, target FPS, decoded dimensions, viewport dimensions in CSS pixels and device pixel ratio. Status and touch RTT measure browser request through host and native reply, including processing. The panel reports median and touch p95 over up to 60 recent replies. A dash means no samples. RTT excludes the time until a changed frame appears.
+
 ### Mac touch markers
 
 Enable **Touch markers on Mac** in **Stream** to see numbered contacts over the foreground game window. The transparent overlay follows the window and ignores mouse input. Markers hide when fingers lift, input expires, or another Mac app takes focus.
@@ -84,7 +100,7 @@ The host listens on Mac loopback ports **19470** and **19471**. ADB reverse prov
 
 ## Limits and measured results
 
-- **HSR-specific launcher.** The current game path is `~/Library/Containers/io.playcover.PlayCover/Applications/com.HoYoverse.hkrpgoversea.app`.
+- **Game compatibility.** Discovery confirms a runnable bundle only. Check video, input and two simultaneous touches per title.
 - **JPEG video, no audio forwarding.** Stream targets go up to 60 FPS. Actual performance depends on the game, Mac, and phone.
 - **Restart after changing the game window’s orientation or aspect ratio.** Cropping uses its current aspect ratio and the Mac window’s title bar height.
 - **Verified in use:** independent touch IDs, simultaneous UIKit touches, live video and working control on Galaxy A54, live resolution/quality changes, and numbered Mac touch markers. Not every mini game has been tested.
@@ -108,23 +124,27 @@ Visual synchronization was checked against a contemporaneous server frame during
 <details>
 <summary>Transport and toolbar checks</summary>
 
+Run `python3 -m unittest test_launcher` for offline checks. The optional `node gesture_check.cjs` requires Playwright and Chrome and simulates two contacts against a mocked game. These development tools are unnecessary for gameplay.
+
 Run `python3 self_check.py` while the bridge is active for transport and authentication checks. It does not send game touches.
 
 For the toolbar check, unlock the phone and show the bridge in Android Chrome, then run:
 
 ```sh
-adb forward tcp:19472 localabstract:chrome_devtools_remote
+adb -d forward tcp:19472 localabstract:chrome_devtools_remote
 node ui_check.mjs
-adb forward --remove tcp:19472
+adb -d forward --remove tcp:19472
 ```
 
 The toolbar check requires Node 22+. It exercises touch dragging, input isolation, orientation, fade, opacity, viewport bounds, and persistence, then restores the original toolbar preferences. Remove the debug forwarding when finished, including if the check fails.
 
 </details>
 
-To remove the bridge, stop it, quit HSR, then delete the project folder and `~/Library/Containers/io.playcover.PlayCover/TouchBridge/`. Nothing auto-starts.
+To remove the bridge, stop it, quit the game, then delete the project folder and `~/Library/Containers/io.playcover.PlayCover/TouchBridge/`. Nothing auto-starts.
 
 ## Credits and feedback
+
+Game discovery, directory creation and overlay designs were adapted from [chanLik1208-dev’s PlayTouch fork](https://github.com/chanLik1208-dev/playcover-touch-bridge/tree/85c15ef0c538937fd0073dcb4131a7b35c687e96). The statistics functions follow its median and p95 calculations. This version retains the Android USB transport.
 
 Built by [Dany Arkham / hematenergi](https://github.com/hematenergi), also the author of [Fragment](https://github.com/hematenergi/fragment). Licensed under [MIT](LICENSE).
 
