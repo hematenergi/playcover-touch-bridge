@@ -9,7 +9,8 @@
 <p align="center">Use your Android touchscreen to control PlayCover games on Mac, with independent multitouch and game video over USB.</p>
 
 <p align="center">
-  <a href="https://hematenergi.github.io/playcover-touch-bridge/">Website</a> ·
+  <a href="https://github.com/hematenergi/playcover-touch-bridge/releases/download/v0.2.1/PlayCover-Touch-Bridge-v0.2.1.zip">Download v0.2.1</a> ·
+  <a href="https://hematenergi.github.io/playcover-touch-bridge/#demo">Watch 30 seconds</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#compatibility">Compatibility</a> ·
   <a href="https://github.com/hematenergi/playcover-touch-bridge/issues">Report an issue</a>
@@ -19,7 +20,7 @@
 
 Each finger reaches [PlayTools](https://github.com/PlayCover/PlayTools) as a separate touch inside the iOS game. Hold a virtual stick with one finger and move the camera with another. Android Chrome displays the game and sends touch input; there is no Android app to install.
 
-An independent community project for [PlayCover](https://github.com/PlayCover/PlayCover), developed and tested with **Honkai: Star Rail**. Version 0.2 lets you choose an installed game at launch. Other games are experimental.
+An independent community project for [PlayCover](https://github.com/PlayCover/PlayCover), developed and tested with **Honkai: Star Rail**. Use your existing PlayCover installation. Version 0.2 lets you choose an installed game at launch. Other games are experimental.
 
 ## Compatibility
 
@@ -30,9 +31,13 @@ An independent community project for [PlayCover](https://github.com/PlayCover/Pl
 | Game | Honkai: Star Rail (global iOS) |
 | Phone | Samsung Galaxy A54, Android Chrome |
 
-You also need **Python 3.8+, Android SDK Platform-Tools (ADB) and Xcode Command Line Tools** on the Mac, a USB connection, USB debugging authorized on the phone, and macOS Screen Recording permission for the capture helper or launching terminal. The game must already be installed in PlayCover.
+You also need **macOS 14+, Python 3.8+, Android SDK Platform-Tools (ADB) and Xcode Command Line Tools** on the Mac, a USB connection, USB debugging authorized on the phone, and macOS Screen Recording permission for the capture helper or launching terminal. The game must already be installed in PlayCover.
 
 Other Android devices and PlayCover versions have not been verified.
+
+## Optional PlayCover fork
+
+The standalone bridge works with standard PlayCover. The [experimental fork](https://github.com/hematenergi/PlayCover/tree/feat/android-and-storage) adds a game menu for Android and external Documents management. Back up your data before testing it.
 
 ## Linked game data
 
@@ -41,7 +46,7 @@ From v0.2.1, Setup checks linked Documents folders for every detected game. Star
 ## Quick start
 
 1. Install your game in PlayCover with PlayTools enabled. Quit the game before the first launch.
-2. [Download the ZIP](https://github.com/hematenergi/playcover-touch-bridge/archive/refs/heads/main.zip) and unzip it, or run `git clone https://github.com/hematenergi/playcover-touch-bridge.git`.
+2. [Download the ZIP](https://github.com/hematenergi/playcover-touch-bridge/releases/download/v0.2.1/PlayCover-Touch-Bridge-v0.2.1.zip) and unzip it, or run `git clone https://github.com/hematenergi/playcover-touch-bridge.git`.
 3. Connect one unlocked Android phone by USB. Enable USB debugging, approve the Mac, and make sure Chrome is enabled.
 4. Double-click **Setup.command** once. It checks the tools and phone without opening a game. If Homebrew is available, it asks before installing missing Python or ADB. Otherwise it prints manual download links. For missing Apple tools, run `xcode-select --install` and retry after installation.
 5. Double-click **Start.command**. Pick a game by number if prompted. Keep Terminal open. When Chrome opens on the phone, tap **Fullscreen** and rotate to landscape.

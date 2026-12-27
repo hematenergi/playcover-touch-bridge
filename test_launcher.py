@@ -134,6 +134,18 @@ class LauncherTests(unittest.TestCase):
             phone.assert_called_once()
             self.assertIn(launcher.HSR, self.output.getvalue())
 
+    def test_game_exits_during_launch(self):
+        with patch.object(host, 'BUILD', self.root), patch.object(host, 'build'), \
+                patch.object(host, 'preflight', return_value=(self.hsr, 'test')), \
+                patch.object(host, 'native', side_effect=OSError), \
+                patch('host.subprocess.run', return_value=Mock(returncode=1)), \
+                patch('host.subprocess.Popen') as launch, patch('host.time.sleep') as sleep:
+            launch.return_value.poll.return_value = 1
+            with self.assertRaisesRegex(SystemExit, 'Game exited'):
+                host.main()
+            self.assertEqual(launch.call_args.args[0], [str(self.hsr), '-ApplePersistenceIgnoreState', 'YES'])
+            sleep.assert_not_called()
+
     def test_reverse_cleanup_on_chrome_failure(self):
         server = Mock()
         with patch('host.native') as native, patch('host.threading.Thread'), \

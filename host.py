@@ -304,9 +304,16 @@ def main():
         session.write_text(json.dumps({'token': TOKEN, 'game': game}))
         session.chmod(0o600)
         env = {**os.environ, 'DYLD_INSERT_LIBRARIES': str(RUNTIME / 'TouchBridge.dylib'), 'PLAYTOUCH_TOKEN': TOKEN}
-        game_log = open(BUILD / 'game.log', 'ab')
-        subprocess.Popen([str(app)], env=env, stdout=game_log, stderr=game_log, start_new_session=True)
+        # HSR can crash while Catalyst restores the previous window. Scope this to one launch.
+        command = [str(app)]
+        if game == HSR:
+            command.extend(['-ApplePersistenceIgnoreState', 'YES'])
+        with open(BUILD / 'game.log', 'ab') as game_log:
+            game_process = subprocess.Popen(command, env=env, stdout=game_log, stderr=game_log,
+                                            start_new_session=True)
         for _ in range(120):
+            if game_process.poll() is not None:
+                raise SystemExit("Game exited before its window opened. Check PlayCover compatibility and build/game.log.")
             try:
                 status = native({'op': 'status'})
                 if status.get('windowReady'):
